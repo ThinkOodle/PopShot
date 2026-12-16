@@ -24,6 +24,7 @@ export {
   type IntegrationCredentials,
   type FizzyCredentials,
   type BasecampCredentials,
+  type GitHubCredentials,
   type IntegrationPreferences,
   type Integration,
   IntegrationError,

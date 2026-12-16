@@ -102,6 +102,15 @@ function IntegrationIcon({ type }: { type: IntegrationType }) {
     )
   }
   
+  if (type === 'github') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <circle cx="12" cy="12" r="9" />
+        <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+      </svg>
+    )
+  }
+
   if (type === 'basecamp') {
     return (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

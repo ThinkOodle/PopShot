@@ -7,12 +7,13 @@
 /**
  * Supported integration types
  */
-export type IntegrationType = 'fizzy' | 'basecamp'
+export type IntegrationType = 'fizzy' | 'basecamp' | 'github'
 
 /**
  * A destination where bug reports can be sent
  * For Fizzy: this is a Board
  * For Basecamp: this is a Project
+ * For GitHub: this is a repository (id is the "owner/repo" full name)
  */
 export interface Destination {
   id: string
@@ -96,10 +97,18 @@ export interface SubmissionResult {
 export interface IntegrationCredentials {
   fizzy?: FizzyCredentials
   basecamp?: BasecampCredentials
+  github?: GitHubCredentials
 }
 
 export interface FizzyCredentials {
   apiKey: string
+}
+
+export interface GitHubCredentials {
+  /** Personal access token (fine-grained or classic) */
+  token: string
+  /** Login of the token's user, saved when the token is checked */
+  login?: string
 }
 
 /**
@@ -179,6 +188,16 @@ export interface BasecampDestinationInfo {
 }
 
 /**
+ * Stored destination info for GitHub
+ */
+export interface GitHubDestinationInfo {
+  /** Repository full name, "owner/repo" */
+  repoFullName: string
+  /** Repository owner login */
+  owner: string
+}
+
+/**
  * Last used destinations keyed by origin URL
  * e.g., { "https://app.example.com": { lastUsedIntegration: 'basecamp', fizzy: {...}, basecamp: {...} } }
  */
@@ -188,6 +207,7 @@ export interface UrlDestinationMap {
     lastUsedIntegration?: IntegrationType
     fizzy?: FizzyDestinationInfo
     basecamp?: BasecampDestinationInfo
+    github?: GitHubDestinationInfo
   }
 }
 
@@ -207,6 +227,7 @@ export interface IntegrationPreferences {
   lastUsedDestinations?: {
     fizzy?: FizzyDestinationInfo
     basecamp?: BasecampDestinationInfo
+    github?: GitHubDestinationInfo
   }
 }
 

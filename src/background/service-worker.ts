@@ -10,6 +10,13 @@ import { resolveOAuthApp } from '../lib/basecamp-oauth-app'
 const FIZZY_API_BASE = 'https://app.fizzy.do'
 const BASECAMP_API_BASE = 'https://3.basecampapi.com'
 const BASECAMP_AUTH_BASE = 'https://launchpad.37signals.com'
+const GITHUB_API_BASE = 'https://api.github.com'
+
+const INTEGRATION_NAMES: Record<string, string> = {
+  fizzy: 'Fizzy',
+  basecamp: 'Basecamp',
+  github: 'GitHub',
+}
 
 // Listen for messages from popup and other components
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -232,9 +239,14 @@ interface ApiResult {
 }
 
 /**
- * Determine the appropriate Origin header based on the URL
+ * Determine the appropriate Origin header based on the URL.
+ * Returns null when the API needs no Origin override (GitHub authenticates
+ * with the bearer token alone).
  */
-function getOriginForUrl(url: string): string {
+function getOriginForUrl(url: string): string | null {
+  if (url.startsWith(GITHUB_API_BASE)) {
+    return null
+  }
   if (url.startsWith(BASECAMP_API_BASE)) {
     return BASECAMP_API_BASE
   }
@@ -251,10 +263,7 @@ async function handleApiRequest(message: ApiRequestMessage): Promise<ApiResult> 
   // Add Origin header matching the API to satisfy CSRF protection
   // Chrome extensions with host_permissions can set custom origins
   const origin = getOriginForUrl(url)
-  const headersWithOrigin = {
-    ...headers,
-    'Origin': origin,
-  }
+  const headersWithOrigin = origin ? { ...headers, 'Origin': origin } : headers
   
   // Handle body - could be string (JSON) or array of numbers (binary for file uploads)
   let fetchBody: BodyInit | undefined
@@ -343,7 +352,7 @@ async function handleApiRequest(message: ApiRequestMessage): Promise<ApiResult> 
  * Show a success notification after submission
  */
 function showSuccessNotification(cardUrl: string, title: string, integration?: string) {
-  const destination = integration === 'basecamp' ? 'Basecamp' : 'Fizzy'
+  const destination = INTEGRATION_NAMES[integration || 'fizzy'] || 'Fizzy'
   chrome.notifications.create({
     type: 'basic',
     iconUrl: chrome.runtime.getURL('public/icons/icon-128.png'),
@@ -397,8 +406,9 @@ chrome.action.onClicked.addListener(async (tab) => {
     const { apiKey, integrationCredentials } = await chrome.storage.local.get(['apiKey', 'integrationCredentials'])
     const hasFizzy = apiKey || integrationCredentials?.fizzy?.apiKey
     const hasBasecamp = integrationCredentials?.basecamp?.accessToken
+    const hasGitHub = integrationCredentials?.github?.token
     
-    if (!hasFizzy && !hasBasecamp) {
+    if (!hasFizzy && !hasBasecamp && !hasGitHub) {
       // Open settings page if no integrations configured
       chrome.runtime.openOptionsPage()
       return

@@ -142,3 +142,8 @@ body {
   background: #ecfdf5;
   color: #059669;
 }
+
+.integration-badge.github {
+  background: #f3f4f6;
+  color: #1f2937;
+}

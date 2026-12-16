@@ -512,7 +512,7 @@ export function DestinationSelector({
     return (
       <div className="destination-selector loading">
         <div className="spinner-small" />
-        <span>Loading {integrationType === 'fizzy' ? 'boards' : 'projects'}...</span>
+        <span>Loading {integrationType === 'fizzy' ? 'boards' : integrationType === 'github' ? 'repositories' : 'projects'}...</span>
       </div>
     )
   }
@@ -548,7 +548,8 @@ export function DestinationSelector({
     )
   }
 
-  const destinationLabel = integrationType === 'fizzy' ? 'Board' : 'Project'
+  const destinationLabel =
+    integrationType === 'fizzy' ? 'Board' : integrationType === 'github' ? 'Repository' : 'Project'
   const subDestinationLabel = integrationType === 'basecamp' 
     ? (basecampDestinationType === 'card' ? 'Column' : 'To-do List')
     : 'Sub-destination'

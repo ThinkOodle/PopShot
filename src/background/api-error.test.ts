@@ -2,6 +2,30 @@ import { describe, it, expect } from 'vitest'
 import { parseApiErrorMessage } from './api-error'
 
 describe('parseApiErrorMessage', () => {
+  describe('GitHub { message, documentation_url } shape', () => {
+    it('uses the message and drops the documentation link', () => {
+      const body = JSON.stringify({
+        message: 'Bad credentials',
+        documentation_url: 'https://docs.github.com/rest',
+        status: '401',
+      })
+
+      expect(parseApiErrorMessage(401, 'Unauthorized', body)).toBe('Bad credentials')
+    })
+
+    it('appends per-field error messages', () => {
+      const body = JSON.stringify({
+        message: 'Validation Failed',
+        errors: [{ resource: 'Issue', code: 'custom', message: 'title is too long' }],
+        documentation_url: 'https://docs.github.com/rest',
+      })
+
+      expect(parseApiErrorMessage(422, 'Unprocessable Entity', body)).toBe(
+        'Validation Failed: title is too long'
+      )
+    })
+  })
+
   describe('Basecamp { error: "..." } shape', () => {
     it('uses the string value directly without JSON-stringify quotes', () => {
       const body = JSON.stringify({ error: 'Something went wrong' })

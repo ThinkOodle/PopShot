@@ -1,28 +1,46 @@
 import { useState, useEffect, useRef } from 'react'
-import { getTags, type Tag } from '@/lib/fizzy-api'
-import { getApiKey } from '@/lib/storage'
+
+export interface SelectableTag {
+  id: string
+  name: string
+}
 
 interface TagSelectorProps {
-  accountSlug: string | null
+  /**
+   * Identifies what the tags belong to (a Fizzy account slug, a GitHub
+   * repository). Tags reload when it changes. Null means nothing is selected.
+   */
+  sourceKey: string | null
+  /** Loads the tags for sourceKey */
+  loadTags: (sourceKey: string) => Promise<SelectableTag[]>
+  /** Plural noun shown in messages, e.g. "tags" or "labels" */
+  noun?: string
   selectedTagIds: string[]
   onTagsChange: (tagIds: string[]) => void
   disabled?: boolean
 }
 
-export function TagSelector({ accountSlug, selectedTagIds, onTagsChange, disabled }: TagSelectorProps) {
+export function TagSelector({
+  sourceKey,
+  loadTags: fetchTags,
+  noun = 'tags',
+  selectedTagIds,
+  onTagsChange,
+  disabled,
+}: TagSelectorProps) {
   const [loading, setLoading] = useState(false)
-  const [tags, setTags] = useState<Tag[]>([])
+  const [tags, setTags] = useState<SelectableTag[]>([])
   const [error, setError] = useState<string | null>(null)
   const [isOpen, setIsOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (accountSlug) {
+    if (sourceKey) {
       loadTags()
     } else {
       setTags([])
     }
-  }, [accountSlug])
+  }, [sourceKey])
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -36,24 +54,17 @@ export function TagSelector({ accountSlug, selectedTagIds, onTagsChange, disable
   }, [])
 
   const loadTags = async () => {
-    if (!accountSlug) return
+    if (!sourceKey) return
 
     setLoading(true)
     setError(null)
 
     try {
-      const apiKey = await getApiKey()
-      if (!apiKey) {
-        setError('No API key')
-        setLoading(false)
-        return
-      }
-
-      const fetchedTags = await getTags(apiKey, accountSlug)
+      const fetchedTags = await fetchTags(sourceKey)
       setTags(fetchedTags)
     } catch (err) {
-      console.error('Failed to load tags:', err)
-      setError('Failed to load tags')
+      console.error(`Failed to load ${noun}:`, err)
+      setError(`Failed to load ${noun}`)
     } finally {
       setLoading(false)
     }
@@ -75,7 +86,7 @@ export function TagSelector({ accountSlug, selectedTagIds, onTagsChange, disable
     return (
       <div className="tag-selector loading">
         <div className="spinner-small" />
-        <span>Loading tags...</span>
+        <span>Loading {noun}...</span>
       </div>
     )
   }
@@ -88,10 +99,10 @@ export function TagSelector({ accountSlug, selectedTagIds, onTagsChange, disable
     )
   }
 
-  if (!accountSlug) {
+  if (!sourceKey) {
     return (
       <div className="tag-selector empty">
-        <span>Select a board first</span>
+        <span>Select a destination first</span>
       </div>
     )
   }
@@ -99,7 +110,7 @@ export function TagSelector({ accountSlug, selectedTagIds, onTagsChange, disable
   if (tags.length === 0) {
     return (
       <div className="tag-selector empty">
-        <span>No tags available</span>
+        <span>No {noun} available</span>
       </div>
     )
   }
@@ -117,7 +128,7 @@ export function TagSelector({ accountSlug, selectedTagIds, onTagsChange, disable
                 key={tag.id} 
                 className="tag-chip"
               >
-                {tag.title}
+                {tag.name}
                 <button 
                   className="tag-remove"
                   onClick={(e) => {
@@ -131,7 +142,7 @@ export function TagSelector({ accountSlug, selectedTagIds, onTagsChange, disable
             ))}
           </div>
         ) : (
-          <span className="placeholder">Click to select tags...</span>
+          <span className="placeholder">Click to select {noun}...</span>
         )}
         <span className="dropdown-arrow">{isOpen ? '\u25B2' : '\u25BC'}</span>
       </div>
@@ -149,7 +160,7 @@ export function TagSelector({ accountSlug, selectedTagIds, onTagsChange, disable
                 onChange={() => toggleTag(tag.id)}
                 disabled={disabled}
               />
-              <span className="tag-name">{tag.title}</span>
+              <span className="tag-name">{tag.name}</span>
             </label>
           ))}
         </div>

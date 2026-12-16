@@ -61,6 +61,19 @@ Right-click on the page and select **Inspect** to open DevTools.
 3. Generate a new token with **Read + Write** permissions
 4. Enter the token in PopShot Options > Fizzy section
 
+### GitHub Integration
+
+1. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new)
+   with **Issues** and **Contents** set to **Read and write** on a test repository
+2. Enter it in PopShot Options > GitHub section
+
+Screenshots are committed to an orphan `popshot-screenshots` branch in the
+target repository (`ensureScreenshotBranch` in `src/lib/github-api.ts`), because
+GitHub's API has no issue attachment upload. The issue embeds the image with a
+`https://github.com/<owner>/<repo>/raw/popshot-screenshots/...` URL, which
+renders for anyone who can see the repository, private ones included. The Git
+Data API refuses empty repositories, so a repository needs one commit first.
+
 ### Basecamp Integration
 
 Basecamp OAuth credentials ship with the extension - contributors do **not**
@@ -161,9 +174,11 @@ PopShot/
 │   │   │   ├── types.ts   # Common interfaces
 │   │   │   ├── fizzy.ts   # Fizzy integration
 │   │   │   ├── basecamp.ts # Basecamp integration
+│   │   │   ├── github.ts  # GitHub issues integration
 │   │   │   └── registry.ts # Integration registry
 │   │   ├── fizzy-api.ts   # Fizzy API client
 │   │   ├── basecamp-api.ts # Basecamp API client
+│   │   ├── github-api.ts  # GitHub API client
 │   │   ├── storage.ts     # Chrome storage utilities
 │   │   └── ...
 │   ├── options/           # Settings/options page
@@ -181,7 +196,7 @@ PopShot uses an abstraction layer to support multiple integrations:
 ### Key Interfaces (`src/lib/integrations/types.ts`)
 
 - **Integration**: Common interface all integrations implement
-- **Destination**: Where to send reports (Fizzy Board / Basecamp Project)
+- **Destination**: Where to send reports (Fizzy Board / Basecamp Project / GitHub repository)
 - **SubDestination**: Secondary selection (Basecamp To-do List)
 - **BugReport**: The report being submitted
 - **SubmissionResult**: Result after submission

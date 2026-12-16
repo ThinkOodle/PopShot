@@ -7,6 +7,7 @@
 import type { Integration, IntegrationType } from './types'
 import { fizzyIntegration } from './fizzy'
 import { basecampIntegration } from './basecamp'
+import { githubIntegration } from './github'
 
 /**
  * Registry of all available integrations
@@ -18,6 +19,7 @@ class IntegrationRegistry {
     // Register built-in integrations
     this.register(fizzyIntegration)
     this.register(basecampIntegration)
+    this.register(githubIntegration)
   }
 
   /**

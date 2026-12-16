@@ -9,10 +9,17 @@ import type {
   IntegrationType,
   FizzyCredentials,
   BasecampCredentials,
+  GitHubCredentials,
 } from './integrations/types'
 
 // Re-export types for convenience
-export type { IntegrationCredentials, IntegrationPreferences, FizzyCredentials, BasecampCredentials }
+export type {
+  IntegrationCredentials,
+  IntegrationPreferences,
+  FizzyCredentials,
+  BasecampCredentials,
+  GitHubCredentials,
+}
 
 export interface StorageData {
   /** @deprecated Use integrationCredentials.fizzy.apiKey instead */
@@ -133,6 +140,24 @@ export async function clearBasecampCredentials(): Promise<void> {
 }
 
 /**
+ * Set GitHub credentials
+ */
+export async function setGitHubCredentials(github: GitHubCredentials): Promise<void> {
+  const credentials = await getIntegrationCredentials()
+  credentials.github = github
+  await setIntegrationCredentials(credentials)
+}
+
+/**
+ * Clear GitHub credentials
+ */
+export async function clearGitHubCredentials(): Promise<void> {
+  const credentials = await getIntegrationCredentials()
+  delete credentials.github
+  await setIntegrationCredentials(credentials)
+}
+
+/**
  * Check if a specific integration is configured
  */
 export async function isIntegrationConfigured(integration: IntegrationType): Promise<boolean> {
@@ -143,6 +168,8 @@ export async function isIntegrationConfigured(integration: IntegrationType): Pro
       return !!credentials.fizzy?.apiKey
     case 'basecamp':
       return !!credentials.basecamp?.accessToken
+    case 'github':
+      return !!credentials.github?.token
     default:
       return false
   }
@@ -160,6 +187,9 @@ export async function getConfiguredIntegrationIds(): Promise<IntegrationType[]> 
   }
   if (credentials.basecamp?.accessToken) {
     configured.push('basecamp')
+  }
+  if (credentials.github?.token) {
+    configured.push('github')
   }
   
   return configured
@@ -324,6 +354,13 @@ export async function getLastUsedDestination(
             cardTableId: urlDest.cardTableId,
           }
         }
+
+        if (integration === 'github' && 'repoFullName' in urlDest) {
+          return {
+            destinationId: urlDest.repoFullName,
+            accountId: urlDest.owner,
+          }
+        }
       }
     }
   }
@@ -348,6 +385,13 @@ export async function getLastUsedDestination(
       accountId: lastUsed.accountId,
       subDestinationId: lastUsed.todolistId || lastUsed.columnId,
       cardTableId: lastUsed.cardTableId,
+    }
+  }
+
+  if (integration === 'github' && 'repoFullName' in lastUsed) {
+    return {
+      destinationId: lastUsed.repoFullName,
+      accountId: lastUsed.owner,
     }
   }
   
@@ -389,6 +433,11 @@ export async function setLastUsedDestination(
           boardId: destinationId,
           accountSlug: accountId,
         }
+      } else if (integration === 'github') {
+        prefs.urlDestinations[origin].github = {
+          repoFullName: destinationId,
+          owner: accountId,
+        }
       } else if (integration === 'basecamp') {
         const creds = await getIntegrationCredentials()
         const destType = creds.basecamp?.destinationType || 'todo'
@@ -424,6 +473,11 @@ export async function setLastUsedDestination(
       prefs.lastUsedDestinations.fizzy = {
         boardId: destinationId,
         accountSlug: accountId,
+      }
+    } else if (integration === 'github') {
+      prefs.lastUsedDestinations.github = {
+        repoFullName: destinationId,
+        owner: accountId,
       }
     } else if (integration === 'basecamp') {
       const creds = await getIntegrationCredentials()

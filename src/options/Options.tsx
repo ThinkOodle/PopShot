@@ -4,8 +4,12 @@ import {
   setFizzyCredentials, 
   clearFizzyCredentials,
   clearBasecampCredentials,
+  setGitHubCredentials,
+  clearGitHubCredentials,
   type IntegrationCredentials,
+  type GitHubCredentials,
 } from '../lib/storage'
+import { getAuthenticatedUser, getRepos, isReportableRepo, SCREENSHOT_BRANCH } from '../lib/github-api'
 
 export function Options() {
   const [credentials, setCredentials] = useState<IntegrationCredentials>({})
@@ -46,6 +50,11 @@ export function Options() {
         <BasecampSettings 
           credentials={credentials.basecamp} 
           onUpdate={loadCredentials} 
+        />
+
+        <GitHubSettings
+          credentials={credentials.github}
+          onUpdate={loadCredentials}
         />
 
         <section className="section">
@@ -418,12 +427,169 @@ function BasecampSettings({ credentials, onUpdate }: BasecampSettingsProps) {
   )
 }
 
+// ============ GitHub Settings ============
+
+interface GitHubSettingsProps {
+  credentials?: GitHubCredentials
+  onUpdate: () => void
+}
+
+function GitHubSettings({ credentials, onUpdate }: GitHubSettingsProps) {
+  const [token, setToken] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const isConnected = !!credentials?.token
+
+  // Check the token before saving so a typo never gets stored
+  const handleSave = async () => {
+    const trimmed = token.trim()
+    if (!trimmed) {
+      setMessage({ type: 'error', text: 'Please enter a token' })
+      return
+    }
+
+    setSaving(true)
+    setMessage(null)
+
+    try {
+      const user = await getAuthenticatedUser(trimmed)
+      await setGitHubCredentials({ token: trimmed, login: user.login })
+      setMessage({ type: 'success', text: `Connected to GitHub as ${user.login}!` })
+      setToken('')
+      onUpdate()
+    } catch (error) {
+      const text = error instanceof Error ? error.message : 'Failed to connect to GitHub'
+      setMessage({ type: 'error', text: `Could not connect: ${text}` })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleTest = async () => {
+    if (!credentials?.token) return
+
+    setTesting(true)
+    setMessage(null)
+
+    try {
+      const user = await getAuthenticatedUser(credentials.token)
+      const repos = await getRepos(credentials.token)
+      const usable = repos.filter(isReportableRepo).length
+      setMessage({
+        type: 'success',
+        text: `Connected as ${user.login}. ${usable} repositor${usable === 1 ? 'y' : 'ies'} can receive issues.`,
+      })
+    } catch (error) {
+      const text = error instanceof Error ? error.message : 'Failed to connect to GitHub'
+      setMessage({ type: 'error', text })
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  const handleDisconnect = async () => {
+    await clearGitHubCredentials()
+    setMessage({ type: 'success', text: 'GitHub disconnected' })
+    onUpdate()
+  }
+
+  return (
+    <section className="section">
+      <div className="section-header">
+        <h2><GitHubIcon /> GitHub</h2>
+        {isConnected && <span className="connected-badge">Connected</span>}
+      </div>
+
+      <p className="help-text">
+        Connect to GitHub to file screenshots as issues. Screenshots are saved on a separate{' '}
+        <code>{SCREENSHOT_BRANCH}</code> branch in the repository so the issue can show them.
+        That branch has no shared history with your code.
+      </p>
+
+      {message && (
+        <div className={`message ${message.type}`}>
+          {message.text}
+        </div>
+      )}
+
+      {!isConnected && (
+        <div className="api-key-instructions">
+          <h3>How to get a token:</h3>
+          <ol>
+            <li>
+              Go to{' '}
+              <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">
+                GitHub → Settings → Fine-grained tokens
+              </a>
+            </li>
+            <li>Choose the owner and the repositories PopShot should file into</li>
+            <li>
+              Under <strong>Repository permissions</strong>, set <strong>Issues</strong> and{' '}
+              <strong>Contents</strong> to <strong>Read and write</strong>
+            </li>
+            <li>Generate the token, copy it, and paste it below</li>
+          </ol>
+          <p className="field-hint">
+            A classic token with the <code>repo</code> scope also works.
+          </p>
+        </div>
+      )}
+
+      {isConnected ? (
+        <div className="connected-info">
+          <p>
+            Connected as <strong>{credentials?.login || 'GitHub user'}</strong>
+          </p>
+          <div className="button-group">
+            <button className="secondary-btn" onClick={handleTest} disabled={testing}>
+              {testing ? 'Testing...' : 'Test Connection'}
+            </button>
+            <button className="danger-btn" onClick={handleDisconnect}>
+              Disconnect
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="form-group">
+            <label htmlFor="github-token">Personal Access Token</label>
+            <input
+              type="password"
+              id="github-token"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder="github_pat_..."
+              disabled={saving}
+            />
+          </div>
+
+          <div className="button-group">
+            <button className="primary-btn" onClick={handleSave} disabled={saving || !token.trim()}>
+              {saving ? 'Checking...' : 'Connect GitHub'}
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
 // ============ Icons ============
 
 function FizzyIcon() {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
       <circle cx="12" cy="12" r="10" />
+    </svg>
+  )
+}
+
+function GitHubIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="1.5" fill="currentColor" />
     </svg>
   )
 }

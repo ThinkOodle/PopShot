@@ -3,10 +3,13 @@ import { Canvas, FabricImage, Line, Rect, IText, Ellipse, PencilBrush, Group, Po
 import type { TPointerEventInfo, TPointerEvent, FabricObject } from 'fabric'
 import { IntegrationSelector } from './IntegrationSelector'
 import { DestinationSelector } from './DestinationSelector'
-import { TagSelector } from './TagSelector'
+import { TagSelector, type SelectableTag } from './TagSelector'
 import { formatMetadataAsHtml, generateDefaultTitle, type PageMetadata } from '@/lib/metadata'
+import { getTags as getFizzyTags } from '@/lib/fizzy-api'
+import { getApiKey } from '@/lib/storage'
 import {
   getIntegration,
+  githubIntegration,
   IntegrationError,
   type IntegrationType,
   type Destination,
@@ -34,6 +37,17 @@ const COLORS = [
 ]
 
 const STROKE_WIDTHS = [2, 4, 6, 8]
+
+async function loadFizzyTags(accountSlug: string): Promise<SelectableTag[]> {
+  const apiKey = await getApiKey()
+  if (!apiKey) throw new Error('No API key')
+  const tags = await getFizzyTags(apiKey, accountSlug)
+  return tags.map(tag => ({ id: tag.id, name: tag.title }))
+}
+
+async function loadGitHubLabels(repoFullName: string): Promise<SelectableTag[]> {
+  return githubIntegration.getLabels(repoFullName)
+}
 
 export function AnnotatePage() {
   const [state, setState] = useState<AppState>('loading')
@@ -1133,12 +1147,28 @@ export function AnnotatePage() {
             </div>
           )}
 
-          {/* Tags - only show for Fizzy integration */}
+          {/* Tags - Fizzy tags are per account */}
           {selectedIntegration === 'fizzy' && selectedDestination && (
             <div className="form-group">
               <label>Tags</label>
               <TagSelector
-                accountSlug={selectedDestination.accountId}
+                sourceKey={selectedDestination.accountId}
+                loadTags={loadFizzyTags}
+                selectedTagIds={selectedTagIds}
+                onTagsChange={setSelectedTagIds}
+                disabled={state === 'submitting'}
+              />
+            </div>
+          )}
+
+          {/* Labels - GitHub labels are per repository */}
+          {selectedIntegration === 'github' && selectedDestination && (
+            <div className="form-group">
+              <label>Labels</label>
+              <TagSelector
+                sourceKey={selectedDestination.id}
+                loadTags={loadGitHubLabels}
+                noun="labels"
                 selectedTagIds={selectedTagIds}
                 onTagsChange={setSelectedTagIds}
                 disabled={state === 'submitting'}
@@ -1182,7 +1212,7 @@ export function AnnotatePage() {
             ) : (
               <>
                 <SendIcon />
-                Submit to {selectedIntegration === 'basecamp' ? 'Basecamp' : 'Fizzy'}
+                Submit to {(selectedIntegration && getIntegration(selectedIntegration)?.name) || 'Fizzy'}
               </>
             )}
           </button>

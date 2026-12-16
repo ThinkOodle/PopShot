@@ -531,6 +531,24 @@ describe('storage', () => {
       })
     })
 
+    describe('GitHub destinations', () => {
+      it('round-trips a repository per URL origin', async () => {
+        await setLastUsedDestination('github', 'acme/site', 'acme', undefined, 'https://acme.test/page')
+        expect(await getLastUsedDestination('github', 'https://acme.test/other')).toEqual({
+          destinationId: 'acme/site',
+          accountId: 'acme',
+        })
+      })
+
+      it('round-trips a repository without a URL', async () => {
+        await setLastUsedDestination('github', 'acme/site', 'acme')
+        expect(await getLastUsedDestination('github')).toEqual({
+          destinationId: 'acme/site',
+          accountId: 'acme',
+        })
+      })
+    })
+
     describe('setLastUsedDestination', () => {
       it('sets fizzy last used destination', async () => {
         await setLastUsedDestination('fizzy', 'board-abc', 'account-xyz')

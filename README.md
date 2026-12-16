@@ -1,6 +1,6 @@
 # PopShot
 
-A Chrome browser extension for capturing, annotating, and sending screenshot feedback directly to [Fizzy](https://fizzy.do).
+A Chrome browser extension for capturing, annotating, and sending screenshot feedback directly to [Fizzy](https://fizzy.do), [Basecamp](https://basecamp.com), or GitHub issues.
 
 ## Screenshots
 
@@ -17,6 +17,7 @@ A Chrome browser extension for capturing, annotating, and sending screenshot fee
 - **Non-destructive Crop** - Crop screenshots while preserving editable annotations
 - **Board Selection** - Send feedback to any Fizzy board you have access to
 - **Tag Support** - Add tags to organize your feedback
+- **GitHub Issues** - File feedback as an issue in any repository you can push to, with labels
 - **Auto Metadata** - Automatically includes URL, browser info, and viewport dimensions
 - **Undo/Redo** - Full history support including crop operations
 
@@ -59,6 +60,19 @@ A Chrome browser extension for capturing, annotating, and sending screenshot fee
    - Generate a new token with **Read + Write** permissions
 4. Click "Save API Key"
 5. Click "Test Connection" to verify
+
+### GitHub
+
+1. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new)
+   for the repositories PopShot should file into, with **Issues** and **Contents**
+   set to **Read and write**. A classic token with the `repo` scope also works.
+2. Paste it into the GitHub section of the extension options and click "Connect GitHub"
+
+GitHub has no API for issue image attachments, so PopShot commits each screenshot
+to a `popshot-screenshots` branch in the target repository and embeds it in the
+issue from there. The branch is created on first use and shares no history with
+your code. Only repositories with issues enabled, that are not archived, and that
+the token can push to appear in the picker.
 
 ## Usage
 
@@ -128,6 +142,7 @@ The extension requires the following permissions:
 - **scripting** - To capture page metadata
 - **notifications** - To show success notifications
 - **host_permissions (app.fizzy.do)** - To communicate with the Fizzy API
+- **host_permissions (api.github.com)** - To create GitHub issues and store their screenshots
 
 ## License
 

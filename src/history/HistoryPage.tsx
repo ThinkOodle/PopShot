@@ -68,7 +68,7 @@ export function HistoryPage() {
                     <span className="history-meta">
                       {entry.integration && (
                         <span className={`integration-badge ${entry.integration}`}>
-                          {entry.integration === 'basecamp' ? 'Basecamp' : 'Fizzy'}
+                          {entry.integration === 'basecamp' ? 'Basecamp' : entry.integration === 'github' ? 'GitHub' : 'Fizzy'}
                         </span>
                       )}
                       <span className="history-date">{formatDate(entry.timestamp)}</span>

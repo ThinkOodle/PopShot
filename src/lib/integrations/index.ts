@@ -14,6 +14,8 @@ export type {
   IntegrationCredentials,
   FizzyCredentials,
   BasecampCredentials,
+  GitHubCredentials,
+  GitHubDestinationInfo,
   BasecampDestinationType,
   FizzyDestinationInfo,
   BasecampDestinationInfo,
@@ -27,6 +29,7 @@ export { IntegrationError } from './types'
 // Integrations
 export { FizzyIntegration, fizzyIntegration } from './fizzy'
 export { BasecampIntegration, basecampIntegration } from './basecamp'
+export { GitHubIntegration, githubIntegration } from './github'
 
 // Registry
 export {

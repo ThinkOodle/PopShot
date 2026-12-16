@@ -20,7 +20,7 @@ export const buildManifest = (mode: string) => defineManifest({
 
   manifest_version: 3,
   name: 'PopShot',
-  description: 'Capture, annotate, and send screenshot feedback to Fizzy or Basecamp',
+  description: 'Capture, annotate, and send screenshot feedback to Fizzy, Basecamp, or GitHub',
   version: '0.5.0',
   
   // Extension icon
@@ -81,6 +81,7 @@ export const buildManifest = (mode: string) => defineManifest({
     'https://app.fizzy.do/*',
     'https://3.basecampapi.com/*',
     'https://launchpad.37signals.com/*',
+    'https://api.github.com/*',
   ],
 
   // Declarative net request rules to fix Origin header for Fizzy API
