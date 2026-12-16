@@ -3,10 +3,10 @@ import { resetAllMocks, setMessageHandler } from '../test/chrome-mock'
 import {
   getRepos,
   isReportableRepo,
-  ensureScreenshotBranch,
-  uploadScreenshot,
+  uploadAttachment,
+  dataUrlToBytes,
+  MAX_ATTACHMENT_BYTES,
   parseFullName,
-  SCREENSHOT_BRANCH,
   type GitHubRepo,
 } from './github-api'
 
@@ -81,87 +81,74 @@ describe('github-api', () => {
     })
   })
 
-  describe('ensureScreenshotBranch', () => {
-    it('does nothing when the branch exists', async () => {
-      const calls: ApiMessage[] = []
-      setMessageHandler((message: unknown) => {
-        calls.push(message as ApiMessage)
-        return { success: true, data: { ref: `refs/heads/${SCREENSHOT_BRANCH}` } }
-      })
-
-      await ensureScreenshotBranch('tok', 'acme/site')
-
-      expect(calls).toHaveLength(1)
-      expect(calls[0].url).toBe(`https://api.github.com/repos/acme/site/git/ref/heads/${SCREENSHOT_BRANCH}`)
-    })
-
-    it('creates an orphan branch when missing', async () => {
-      const calls: ApiMessage[] = []
-      setMessageHandler((message: unknown) => {
-        const msg = message as ApiMessage
-        calls.push(msg)
-        if (msg.url.includes('/git/ref/heads/')) return { success: false, status: 404, error: 'Not Found' }
-        if (msg.url.endsWith('/git/trees')) return { success: true, data: { sha: 'tree-sha' } }
-        if (msg.url.endsWith('/git/commits')) return { success: true, data: { sha: 'commit-sha' } }
-        return { success: true, data: {} }
-      })
-
-      await ensureScreenshotBranch('tok', 'acme/site')
-
-      const commit = calls.find(c => c.url.endsWith('/git/commits'))!
-      expect(JSON.parse(commit.body!)).toMatchObject({ tree: 'tree-sha', parents: [] })
-      const ref = calls.find(c => c.url.endsWith('/git/refs'))!
-      expect(JSON.parse(ref.body!)).toEqual({
-        ref: `refs/heads/${SCREENSHOT_BRANCH}`,
-        sha: 'commit-sha',
+  describe('dataUrlToBytes', () => {
+    it('decodes base64 and keeps the content type', () => {
+      expect(dataUrlToBytes('data:image/png;base64,AQID')).toEqual({
+        bytes: new Uint8Array([1, 2, 3]),
+        contentType: 'image/png',
       })
     })
 
-    it('treats a branch created by a parallel submit as success', async () => {
-      setMessageHandler((message: unknown) => {
-        const msg = message as ApiMessage
-        if (msg.url.includes('/git/ref/heads/')) return { success: false, status: 404, error: 'Not Found' }
-        if (msg.url.endsWith('/git/refs')) {
-          return { success: false, status: 422, error: 'Reference already exists' }
-        }
-        return { success: true, data: { sha: 'x' } }
-      })
-
-      await expect(ensureScreenshotBranch('tok', 'acme/site')).resolves.toBeUndefined()
-    })
-
-    it('explains the empty repository error', async () => {
-      setMessageHandler((message: unknown) => {
-        const msg = message as ApiMessage
-        if (msg.url.includes('/git/ref/heads/')) return { success: false, status: 404, error: 'Not Found' }
-        return { success: false, status: 409, error: 'Git Repository is empty.' }
-      })
-
-      await expect(ensureScreenshotBranch('tok', 'acme/site')).rejects.toThrow('This repository is empty')
+    it('rejects a data URL that is not base64', () => {
+      expect(() => dataUrlToBytes('data:image/png,abc')).toThrow('not a base64 data URL')
     })
   })
 
-  describe('uploadScreenshot', () => {
-    it('commits the base64 image to the screenshot branch and returns a github.com raw URL', async () => {
-      const calls: ApiMessage[] = []
+  describe('uploadAttachment', () => {
+    it('posts the bytes to the user-attachments endpoint and returns the asset URL', async () => {
+      let call: (ApiMessage & { body?: unknown }) | undefined
       setMessageHandler((message: unknown) => {
-        calls.push(message as ApiMessage)
-        return { success: true, data: {} }
+        call = message as ApiMessage
+        return { success: true, data: { url: 'https://github.com/user-attachments/assets/abc' } }
       })
 
-      const { path, imageUrl } = await uploadScreenshot(
-        'tok',
-        'acme/site',
-        'data:image/png;base64,AAAA',
-        'shot.png'
+      const url = await uploadAttachment('tok', 42, 'data:image/png;base64,AQID', 'shot.png')
+
+      expect(url).toBe('https://github.com/user-attachments/assets/abc')
+      expect(call!.method).toBe('POST')
+      expect(call!.url).toBe(
+        'https://uploads.github.com/user-attachments/assets?name=shot.png&content_type=image%2Fpng&repository_id=42'
       )
+      expect(call!.headers['Content-Type']).toBe('application/octet-stream')
+      expect(call!.headers.Authorization).toBe('Bearer tok')
+      expect(call!.body).toEqual([1, 2, 3])
+    })
 
-      expect(path).toMatch(/^screenshots\/\d{4}\/\d{2}\/shot\.png$/)
-      expect(imageUrl).toBe(`https://github.com/acme/site/raw/${SCREENSHOT_BRANCH}/${path}`)
+    it('explains a refused token', async () => {
+      setMessageHandler(() => ({ success: false, status: 403, error: 'Forbidden' }))
 
-      const put = calls.find(c => c.method === 'PUT')!
-      expect(put.url).toBe(`https://api.github.com/repos/acme/site/contents/${path}`)
-      expect(JSON.parse(put.body!)).toMatchObject({ content: 'AAAA', branch: SCREENSHOT_BRANCH })
+      await expect(uploadAttachment('tok', 42, 'data:image/png;base64,AQID', 'shot.png')).rejects.toMatchObject({
+        message: expect.stringContaining('classic token'),
+        kind: 'upload',
+      })
+    })
+
+    it('explains missing write access', async () => {
+      setMessageHandler(() => ({ success: false, status: 404, error: 'Not Found' }))
+
+      await expect(uploadAttachment('tok', 42, 'data:image/png;base64,AQID', 'shot.png')).rejects.toThrow(
+        'needs write access'
+      )
+    })
+
+    it('refuses an image over the 10 MB limit before uploading', async () => {
+      let called = false
+      setMessageHandler(() => {
+        called = true
+        return { success: true, data: { url: 'x' } }
+      })
+      const big = 'data:image/png;base64,' + btoa('a'.repeat(MAX_ATTACHMENT_BYTES + 3))
+
+      await expect(uploadAttachment('tok', 42, big, 'shot.png')).rejects.toThrow('10 MB')
+      expect(called).toBe(false)
+    })
+
+    it('fails when GitHub returns no URL', async () => {
+      setMessageHandler(() => ({ success: true, data: {} }))
+
+      await expect(uploadAttachment('tok', 42, 'data:image/png;base64,AQID', 'shot.png')).rejects.toThrow(
+        'no URL'
+      )
     })
   })
 })

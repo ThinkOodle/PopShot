@@ -82,6 +82,7 @@ export const buildManifest = (mode: string) => defineManifest({
     'https://3.basecampapi.com/*',
     'https://launchpad.37signals.com/*',
     'https://api.github.com/*',
+    'https://uploads.github.com/*',
   ],
 
   // Declarative net request rules to fix Origin header for Fizzy API

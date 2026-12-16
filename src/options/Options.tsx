@@ -9,7 +9,7 @@ import {
   type IntegrationCredentials,
   type GitHubCredentials,
 } from '../lib/storage'
-import { getAuthenticatedUser, getRepos, isReportableRepo, SCREENSHOT_BRANCH } from '../lib/github-api'
+import { getAuthenticatedUser, getRepos, isReportableRepo } from '../lib/github-api'
 
 export function Options() {
   const [credentials, setCredentials] = useState<IntegrationCredentials>({})
@@ -68,7 +68,7 @@ export function Options() {
       </main>
 
       <footer className="options-footer">
-        <p>PopShot v0.2.3</p>
+        <p>PopShot v{chrome.runtime.getManifest().version}</p>
       </footer>
     </div>
   )
@@ -448,6 +448,15 @@ function GitHubSettings({ credentials, onUpdate }: GitHubSettingsProps) {
       setMessage({ type: 'error', text: 'Please enter a token' })
       return
     }
+    // GitHub's attachment upload refuses fine-grained tokens, so catch them
+    // here instead of at the first submit.
+    if (trimmed.startsWith('github_pat_')) {
+      setMessage({
+        type: 'error',
+        text: 'Fine-grained tokens cannot upload screenshots to GitHub. Use a classic token with the repo scope.',
+      })
+      return
+    }
 
     setSaving(true)
     setMessage(null)
@@ -502,9 +511,8 @@ function GitHubSettings({ credentials, onUpdate }: GitHubSettingsProps) {
       </div>
 
       <p className="help-text">
-        Connect to GitHub to file screenshots as issues. Screenshots are saved on a separate{' '}
-        <code>{SCREENSHOT_BRANCH}</code> branch in the repository so the issue can show them.
-        That branch has no shared history with your code.
+        Connect to GitHub to file screenshots as issues. The screenshot is attached to the
+        issue the same way as dragging an image into GitHub.
       </p>
 
       {message && (
@@ -519,19 +527,17 @@ function GitHubSettings({ credentials, onUpdate }: GitHubSettingsProps) {
           <ol>
             <li>
               Go to{' '}
-              <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">
-                GitHub → Settings → Fine-grained tokens
+              <a href="https://github.com/settings/tokens/new?scopes=repo&description=PopShot" target="_blank" rel="noopener noreferrer">
+                GitHub → Settings → Tokens (classic)
               </a>
             </li>
-            <li>Choose the owner and the repositories PopShot should file into</li>
-            <li>
-              Under <strong>Repository permissions</strong>, set <strong>Issues</strong> and{' '}
-              <strong>Contents</strong> to <strong>Read and write</strong>
-            </li>
+            <li>Keep the <strong>repo</strong> scope checked and pick an expiration</li>
             <li>Generate the token, copy it, and paste it below</li>
           </ol>
           <p className="field-hint">
-            A classic token with the <code>repo</code> scope also works.
+            Use a classic token. GitHub does not let fine-grained tokens upload attachments.
+            If you use the GitHub CLI, the output of <code>gh auth token</code> also works.
+            You need write access to a repository to file into it.
           </p>
         </div>
       )}
@@ -559,7 +565,7 @@ function GitHubSettings({ credentials, onUpdate }: GitHubSettingsProps) {
               id="github-token"
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              placeholder="github_pat_..."
+              placeholder="ghp_..."
               disabled={saving}
             />
           </div>

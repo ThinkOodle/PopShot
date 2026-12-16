@@ -63,16 +63,20 @@ Right-click on the page and select **Inspect** to open DevTools.
 
 ### GitHub Integration
 
-1. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new)
-   with **Issues** and **Contents** set to **Read and write** on a test repository
+1. Create a [classic token](https://github.com/settings/tokens/new?scopes=repo&description=PopShot)
+   with the `repo` scope, or use the output of `gh auth token`
 2. Enter it in PopShot Options > GitHub section
 
-Screenshots are committed to an orphan `popshot-screenshots` branch in the
-target repository (`ensureScreenshotBranch` in `src/lib/github-api.ts`), because
-GitHub's API has no issue attachment upload. The issue embeds the image with a
-`https://github.com/<owner>/<repo>/raw/popshot-screenshots/...` URL, which
-renders for anyone who can see the repository, private ones included. The Git
-Data API refuses empty repositories, so a repository needs one commit first.
+Screenshots upload through `POST https://uploads.github.com/user-attachments/assets`
+(`uploadAttachment` in `src/lib/github-api.ts`), the endpoint behind the web
+UI's drag-and-drop and `gh issue create --attach`. It is not in GitHub's REST
+reference. The GitHub CLI's
+[internal/attachments](https://github.com/cli/cli/tree/trunk/internal/attachments)
+package is the reference implementation. It takes the raw bytes plus `name`,
+`content_type` and the numeric `repository_id`, needs write access, and returns
+a `https://github.com/user-attachments/assets/<uuid>` URL that keeps the
+repository's visibility. It accepts OAuth and classic tokens, not fine-grained
+ones.
 
 ### Basecamp Integration
 

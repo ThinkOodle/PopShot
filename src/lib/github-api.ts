@@ -4,24 +4,29 @@
  * Requests are proxied through the service worker, like the Fizzy and
  * Basecamp clients, so they run with the extension's host permissions.
  *
- * GitHub has no public API for issue image attachments (the drag-and-drop
- * upload in the web UI is not exposed), so screenshots are committed to a
- * dedicated orphan branch in the target repository and the issue embeds the
- * image from there. The branch shares no history with the repository's code.
+ * Screenshots are uploaded as issue attachments through the user-attachments
+ * endpoint, the same one the web UI's drag-and-drop and `gh issue create
+ * --attach` use. It is not in GitHub's REST reference; the GitHub CLI's
+ * internal/attachments package is the working example this follows. The
+ * endpoint takes OAuth tokens (such as `gh auth token`) and classic personal
+ * access tokens, but not fine-grained tokens, and needs write access to the
+ * repository.
  */
 
 export const GITHUB_API_BASE = 'https://api.github.com'
-export const GITHUB_WEB_BASE = 'https://github.com'
+export const GITHUB_UPLOADS_BASE = 'https://uploads.github.com'
 
-/** Orphan branch that holds uploaded screenshots */
-export const SCREENSHOT_BRANCH = 'popshot-screenshots'
+/** GitHub's size limit for image attachments */
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
 const MAX_PAGES = 50 // safety limit against a runaway Link chain
 
 export class GitHubApiError extends Error {
   constructor(
     message: string,
-    public status: number
+    public status: number,
+    /** 'upload' marks attachment failures whose message is already specific */
+    public kind?: 'upload'
   ) {
     super(message)
     this.name = 'GitHubApiError'
@@ -71,14 +76,25 @@ interface SwResponse {
 async function swFetch(
   url: string,
   token: string,
-  options: { method?: string; body?: unknown } = {}
+  options: { method?: string; body?: unknown; bytes?: Uint8Array } = {}
 ): Promise<SwResponse> {
+  const headers = createHeaders(token)
+  let body: string | number[] | undefined
+  if (options.bytes) {
+    // Binary doesn't survive Chrome messaging, so send an array of numbers.
+    // The service worker turns it back into bytes.
+    body = Array.from(options.bytes)
+    headers['Content-Type'] = 'application/octet-stream'
+  } else if (options.body !== undefined) {
+    body = JSON.stringify(options.body)
+  }
+
   const response = await chrome.runtime.sendMessage({
     action: 'apiRequest',
     method: options.method || 'GET',
     url,
-    headers: createHeaders(token),
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    headers,
+    body,
   })
 
   if (response === undefined) {
@@ -143,10 +159,6 @@ function repoPath(fullName: string): string {
   return `${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`
 }
 
-function encodePath(path: string): string {
-  return path.split('/').map(encodeURIComponent).join('/')
-}
-
 // ============ Auth ============
 
 /**
@@ -185,106 +197,84 @@ export async function getLabels(token: string, fullName: string): Promise<GitHub
   return fetchAllPages<GitHubLabel>(`${repoPath(fullName)}/labels?per_page=100`, token)
 }
 
-// ============ Screenshot storage ============
+// ============ Attachments ============
 
 /**
- * Make sure the screenshot branch exists, creating it as an orphan branch
- * (no parent commit) when it does not.
+ * Numeric id of a repository, which the attachment upload needs.
  */
-export async function ensureScreenshotBranch(token: string, fullName: string): Promise<void> {
-  const base = repoPath(fullName)
-
-  try {
-    await swFetch(`${base}/git/ref/heads/${encodePath(SCREENSHOT_BRANCH)}`, token)
-    return
-  } catch (err) {
-    if (!(err instanceof GitHubApiError) || err.status !== 404) throw err
-  }
-
-  try {
-    const { data: tree } = await swFetch(`${base}/git/trees`, token, {
-      method: 'POST',
-      body: {
-        tree: [
-          {
-            path: 'README.md',
-            mode: '100644',
-            type: 'blob',
-            content:
-              '# PopShot screenshots\n\nScreenshots attached to issues filed with PopShot. ' +
-              'This branch is separate from the code and can be left alone.\n',
-          },
-        ],
-      },
-    })
-
-    const { data: commit } = await swFetch(`${base}/git/commits`, token, {
-      method: 'POST',
-      body: {
-        message: 'Start PopShot screenshot branch',
-        tree: (tree as { sha: string }).sha,
-        parents: [],
-      },
-    })
-
-    await swFetch(`${base}/git/refs`, token, {
-      method: 'POST',
-      body: {
-        ref: `refs/heads/${SCREENSHOT_BRANCH}`,
-        sha: (commit as { sha: string }).sha,
-      },
-    })
-  } catch (err) {
-    if (err instanceof GitHubApiError) {
-      // Another submission created the branch first
-      if (err.status === 422 && /already exists/i.test(err.message)) return
-      // The Git Data API refuses to work on a repository with no commits
-      if (err.status === 409) {
-        throw new GitHubApiError(
-          'This repository is empty. Push a first commit before sending screenshots to it.',
-          409
-        )
-      }
-    }
-    throw err
-  }
+export async function getRepoId(token: string, fullName: string): Promise<number> {
+  const { data } = await swFetch(repoPath(fullName), token)
+  return (data as GitHubRepo).id
 }
 
 /**
- * Commit a screenshot to the screenshot branch and return a URL that renders
- * it inside an issue. github.com raw URLs work for private repositories too,
- * for anyone who can see the repository.
+ * Decode a base64 data URL into bytes and its content type.
  */
-export async function uploadScreenshot(
-  token: string,
-  fullName: string,
-  imageDataUrl: string,
-  filename: string
-): Promise<{ path: string; imageUrl: string }> {
-  const base64 = imageDataUrl.split(',')[1]
-  if (!base64) {
+export function dataUrlToBytes(dataUrl: string): { bytes: Uint8Array; contentType: string } {
+  const [header, base64] = dataUrl.split(',')
+  if (!base64 || !header.includes(';base64')) {
     throw new GitHubApiError('Screenshot data is not a base64 data URL', 400)
   }
+  const contentType = header.match(/^data:([^;]+)/)?.[1] || 'image/png'
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return { bytes, contentType }
+}
 
-  await ensureScreenshotBranch(token, fullName)
+/**
+ * Upload an image as an issue attachment and return its
+ * https://github.com/user-attachments/assets/... URL. The asset follows the
+ * repository's visibility: on a private repository only people who can see
+ * the repository can load it.
+ */
+export async function uploadAttachment(
+  token: string,
+  repositoryId: number,
+  imageDataUrl: string,
+  filename: string
+): Promise<string> {
+  const { bytes, contentType } = dataUrlToBytes(imageDataUrl)
+  if (bytes.length > MAX_ATTACHMENT_BYTES) {
+    throw new GitHubApiError(
+      'The screenshot is larger than GitHub\'s 10 MB image limit. Crop it and try again.',
+      413,
+      'upload'
+    )
+  }
 
-  const now = new Date()
-  const month = String(now.getUTCMonth() + 1).padStart(2, '0')
-  const path = `screenshots/${now.getUTCFullYear()}/${month}/${filename}`
-
-  await swFetch(`${repoPath(fullName)}/contents/${encodePath(path)}`, token, {
-    method: 'PUT',
-    body: {
-      message: `Add screenshot ${filename}`,
-      content: base64,
-      branch: SCREENSHOT_BRANCH,
-    },
+  const params = new URLSearchParams({
+    name: filename,
+    content_type: contentType,
+    repository_id: String(repositoryId),
   })
 
-  const { owner, repo } = parseFullName(fullName)
-  const imageUrl = `${GITHUB_WEB_BASE}/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/raw/${encodePath(SCREENSHOT_BRANCH)}/${encodePath(path)}`
-
-  return { path, imageUrl }
+  try {
+    const { data } = await swFetch(`${GITHUB_UPLOADS_BASE}/user-attachments/assets?${params}`, token, {
+      method: 'POST',
+      bytes,
+    })
+    const url = (data as { url?: string } | null)?.url
+    if (!url) {
+      throw new GitHubApiError('GitHub returned no URL for the uploaded screenshot', 500)
+    }
+    return url
+  } catch (err) {
+    if (err instanceof GitHubApiError && (err.status === 401 || err.status === 403)) {
+      throw new GitHubApiError(
+        'GitHub refused the screenshot upload. Fine-grained tokens cannot upload attachments, ' +
+          'so use a classic token with the repo scope.',
+        err.status,
+        'upload'
+      )
+    }
+    if (err instanceof GitHubApiError && err.status === 404) {
+      throw new GitHubApiError('Uploading screenshots needs write access to this repository', 404, 'upload')
+    }
+    throw err
+  }
 }
 
 // ============ Issues ============

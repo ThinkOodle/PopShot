@@ -58,21 +58,27 @@ describe('GitHubIntegration', () => {
     expect(await githubIntegration.getLabels('acme/site')).toEqual([{ id: 'bug', name: 'bug' }])
   })
 
-  it('uploads the screenshot, then files the issue with the image and labels', async () => {
+  it('uploads the screenshot as an attachment, then files the issue with it and the labels', async () => {
     const calls: ApiMessage[] = []
     setMessageHandler((message: unknown) => {
       const msg = message as ApiMessage
       calls.push(msg)
+      if (msg.url === 'https://api.github.com/repos/acme/site') {
+        return { success: true, data: { id: 777, full_name: 'acme/site' } }
+      }
+      if (msg.url.startsWith('https://uploads.github.com/')) {
+        return { success: true, data: { url: 'https://github.com/user-attachments/assets/abc' } }
+      }
       if (msg.url.endsWith('/issues')) {
         return { success: true, data: { id: 1, number: 42, title: 'Broken nav', html_url: 'https://github.com/acme/site/issues/42' } }
       }
-      return { success: true, data: { ref: 'exists' } }
+      return { success: false, status: 500, error: `unexpected ${msg.url}` }
     })
 
     const result = await githubIntegration.submitReport({
       title: 'Broken nav',
       description: '<p>Menu overlaps</p>',
-      imageDataUrl: 'data:image/png;base64,AAAA',
+      imageDataUrl: 'data:image/png;base64,AQID',
       destinationId: 'acme/site',
       accountId: 'acme',
       tagIds: ['bug'],
@@ -81,16 +87,35 @@ describe('GitHubIntegration', () => {
 
     expect(result).toEqual({ id: '42', url: 'https://github.com/acme/site/issues/42', title: 'Broken nav' })
 
-    const issue = JSON.parse(calls.find(c => c.url.endsWith('/issues'))!.body!)
-    expect(issue.title).toBe('Broken nav')
-    expect(issue.labels).toEqual(['bug'])
-    expect(issue.body).toMatch(/^<p>Menu overlaps<\/p>\n\n!\[Screenshot\]\(https:\/\/github\.com\/acme\/site\/raw\/popshot-screenshots\/screenshots\/.+\.png\)$/)
+    const upload = calls.find(c => c.url.startsWith('https://uploads.github.com/'))!
+    expect(upload.url).toContain('repository_id=777')
 
-    // The screenshot must be stored before the issue is created
-    const putIndex = calls.findIndex(c => c.method === 'PUT')
-    const issueIndex = calls.findIndex(c => c.url.endsWith('/issues'))
-    expect(putIndex).toBeGreaterThan(-1)
-    expect(putIndex).toBeLessThan(issueIndex)
+    const issue = JSON.parse(calls.find(c => c.url.endsWith('/issues'))!.body!)
+    expect(issue).toEqual({
+      title: 'Broken nav',
+      body: '<p>Menu overlaps</p>\n\n![Screenshot](https://github.com/user-attachments/assets/abc)',
+      labels: ['bug'],
+    })
+
+    // The screenshot must be uploaded before the issue is created
+    expect(calls.indexOf(upload)).toBeLessThan(calls.findIndex(c => c.url.endsWith('/issues')))
+  })
+
+  it('keeps the upload error message instead of the generic token hint', async () => {
+    setMessageHandler((message: unknown) => {
+      const msg = message as ApiMessage
+      if (msg.url.startsWith('https://uploads.github.com/')) {
+        return { success: false, status: 401, error: 'Bad credentials' }
+      }
+      return { success: true, data: { id: 777 } }
+    })
+
+    const err = await githubIntegration
+      .uploadImage('data:image/png;base64,AQID', 'shot.png', 'acme/site')
+      .catch(e => e)
+
+    expect(err).toBeInstanceOf(IntegrationError)
+    expect(err.message).toContain('classic token')
   })
 
   it('turns a 401 into a Settings hint', async () => {

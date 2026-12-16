@@ -2,8 +2,8 @@
  * GitHub Integration
  *
  * Files bug reports as GitHub issues. Destinations are repositories, tags are
- * the repository's labels, and the screenshot is stored on a dedicated branch
- * in the repository (see github-api.ts for why).
+ * the repository's labels, and the screenshot is uploaded as an issue
+ * attachment (see github-api.ts).
  */
 
 import type {
@@ -21,7 +21,8 @@ import {
   getRepos,
   getLabels,
   isReportableRepo,
-  uploadScreenshot,
+  getRepoId,
+  uploadAttachment,
   createIssue,
   GitHubApiError,
 } from '../github-api'
@@ -97,16 +98,20 @@ export class GitHubIntegration implements Integration {
   }
 
   /**
-   * Upload needs a repository. accountId carries the "owner/repo" full name
-   * here, since that is what identifies where the file goes.
+   * Upload needs a repository. The third argument carries the "owner/repo"
+   * full name here, since attachments are scoped to a repository. The
+   * returned sgid is the attachment URL.
    */
   async uploadImage(imageDataUrl: string, filename: string, fullName?: string): Promise<UploadResult> {
     if (!fullName) {
       throw new IntegrationError('A repository is required to upload to GitHub', 'github')
     }
     const token = await this.getToken()
-    const { imageUrl } = await this.wrap(() => uploadScreenshot(token, fullName, imageDataUrl, filename))
-    return { sgid: imageUrl, filename, contentType: 'image/png' }
+    const url = await this.wrap(async () => {
+      const repositoryId = await getRepoId(token, fullName)
+      return uploadAttachment(token, repositoryId, imageDataUrl, filename)
+    })
+    return { sgid: url, filename, contentType: 'image/png' }
   }
 
   async submitReport(report: BugReport): Promise<SubmissionResult> {
@@ -160,6 +165,9 @@ export class GitHubIntegration implements Integration {
       return await fn()
     } catch (err) {
       if (err instanceof GitHubApiError) {
+        if (err.kind === 'upload') {
+          throw new IntegrationError(err.message, 'github', err.status)
+        }
         if (err.status === 401) {
           throw new IntegrationError(
             'GitHub rejected the token. Update it in Settings.',
@@ -169,7 +177,7 @@ export class GitHubIntegration implements Integration {
         }
         if (err.status === 403 || err.status === 404) {
           throw new IntegrationError(
-            `${err.message}. Check that the token can read and write this repository's issues and contents.`,
+            `${err.message}. Check that the token can read and write this repository's issues.`,
             'github',
             err.status
           )

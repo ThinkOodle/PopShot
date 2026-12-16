@@ -63,16 +63,15 @@ A Chrome browser extension for capturing, annotating, and sending screenshot fee
 
 ### GitHub
 
-1. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new)
-   for the repositories PopShot should file into, with **Issues** and **Contents**
-   set to **Read and write**. A classic token with the `repo` scope also works.
+1. Create a [classic personal access token](https://github.com/settings/tokens/new?scopes=repo&description=PopShot)
+   with the `repo` scope. If you use the GitHub CLI, the output of `gh auth token`
+   also works. Fine-grained tokens can't upload attachments, so PopShot refuses them.
 2. Paste it into the GitHub section of the extension options and click "Connect GitHub"
 
-GitHub has no API for issue image attachments, so PopShot commits each screenshot
-to a `popshot-screenshots` branch in the target repository and embeds it in the
-issue from there. The branch is created on first use and shares no history with
-your code. Only repositories with issues enabled, that are not archived, and that
-the token can push to appear in the picker.
+The screenshot is attached to the issue the same way as dragging an image into
+GitHub, so on a private repository only people who can see the repository can
+view it. Only repositories with issues enabled, that are not archived, and that
+you have write access to appear in the picker. GitHub limits images to 10 MB.
 
 ## Usage
 
@@ -142,7 +141,7 @@ The extension requires the following permissions:
 - **scripting** - To capture page metadata
 - **notifications** - To show success notifications
 - **host_permissions (app.fizzy.do)** - To communicate with the Fizzy API
-- **host_permissions (api.github.com)** - To create GitHub issues and store their screenshots
+- **host_permissions (api.github.com, uploads.github.com)** - To create GitHub issues and attach their screenshots
 
 ## License
 

@@ -11,6 +11,7 @@ const FIZZY_API_BASE = 'https://app.fizzy.do'
 const BASECAMP_API_BASE = 'https://3.basecampapi.com'
 const BASECAMP_AUTH_BASE = 'https://launchpad.37signals.com'
 const GITHUB_API_BASE = 'https://api.github.com'
+const GITHUB_UPLOADS_BASE = 'https://uploads.github.com'
 
 const INTEGRATION_NAMES: Record<string, string> = {
   fizzy: 'Fizzy',
@@ -244,7 +245,7 @@ interface ApiResult {
  * with the bearer token alone).
  */
 function getOriginForUrl(url: string): string | null {
-  if (url.startsWith(GITHUB_API_BASE)) {
+  if (url.startsWith(GITHUB_API_BASE) || url.startsWith(GITHUB_UPLOADS_BASE)) {
     return null
   }
   if (url.startsWith(BASECAMP_API_BASE)) {
